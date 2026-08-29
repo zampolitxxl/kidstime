@@ -69,7 +69,57 @@
   </main>
 <script>
 (() => {
-  const STORAGE_KEY = 'kids-screen-time-v2';
+  const STORAGE_KEY = 'kids-screen-time-v3';
+  const PHOTO_DB = 'kids-screen-time-photos';
+  const PHOTO_STORE = 'photos';
+
+  function openPhotoDB(){
+    return new Promise((resolve,reject)=>{
+      const req=indexedDB.open(PHOTO_DB,1);
+      req.onupgradeneeded=()=> {
+        const db=req.result;
+        if(!db.objectStoreNames.contains(PHOTO_STORE)) db.createObjectStore(PHOTO_STORE);
+      };
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>reject(req.error);
+    });
+  }
+
+  async function savePhotoBlob(id, blob){
+    const db=await openPhotoDB();
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction(PHOTO_STORE,'readwrite');
+      tx.objectStore(PHOTO_STORE).put(blob,id);
+      tx.oncomplete=resolve;
+      tx.onerror=()=>reject(tx.error);
+    });
+    db.close();
+  }
+
+  async function getPhotoBlob(id){
+    const db=await openPhotoDB();
+    const blob=await new Promise((resolve,reject)=>{
+      const tx=db.transaction(PHOTO_STORE,'readonly');
+      const req=tx.objectStore(PHOTO_STORE).get(id);
+      req.onsuccess=()=>resolve(req.result||null);
+      req.onerror=()=>reject(req.error);
+    });
+    db.close();
+    return blob;
+  }
+
+  async function loadStoredPhotos(){
+    for(const k of state.kids){
+      try{
+        const blob=await getPhotoBlob(k.id);
+        if(blob){
+          if(k.photo && String(k.photo).startsWith('blob:')) URL.revokeObjectURL(k.photo);
+          k.photo=URL.createObjectURL(blob);
+        }
+      }catch(e){}
+    }
+    render();
+  }
   const DEFAULTS = [
     {id:'mark', name:'Марк', initial:'М', limit:60},
     {id:'sofia', name:'София', initial:'С', limit:60},
@@ -115,7 +165,11 @@
   }
 
   function save(){
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const safeState = {
+      day: state.day,
+      kids: state.kids.map(k => ({...k, photo:null}))
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(safeState));
   }
 
   function fmt(sec){
@@ -190,36 +244,18 @@
         k.limit = v; save(); render();
       });
 
-      card.querySelector('.photo').addEventListener('change', e => {
+      card.querySelector('.photo').addEventListener('change', async e => {
         const file = e.target.files && e.target.files[0];
         if(!file || !file.type.startsWith('image/')) return;
-
-        const reader = new FileReader();
-        reader.onload = () => {
-          const img = new Image();
-          img.onload = () => {
-            const MAX = 480;
-            const scale = Math.min(1, MAX / Math.max(img.width, img.height));
-            const w = Math.max(1, Math.round(img.width * scale));
-            const h = Math.max(1, Math.round(img.height * scale));
-            const canvas = document.createElement('canvas');
-            canvas.width = w;
-            canvas.height = h;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, w, h);
-            try {
-              k.photo = canvas.toDataURL('image/jpeg', 0.72);
-              save();
-              render();
-            } catch(err) {
-              alert('Не удалось сохранить фото. Попробуйте выбрать другое изображение.');
-            }
-          };
-          img.onerror = () => alert('Не удалось прочитать фотографию.');
-          img.src = reader.result;
-        };
-        reader.onerror = () => alert('Не удалось открыть фотографию.');
-        reader.readAsDataURL(file);
+        try{
+          await savePhotoBlob(k.id, file);
+          if(k.photo && String(k.photo).startsWith('blob:')) URL.revokeObjectURL(k.photo);
+          k.photo = URL.createObjectURL(file);
+          save();
+          render();
+        }catch(err){
+          alert('Не удалось сохранить фотографию на этом iPad.');
+        }
       });
 
       grid.appendChild(card);
@@ -232,6 +268,7 @@
   });
 
   render();
+  loadStoredPhotos();
   setInterval(() => {
     rolloverIfNeeded();
     state.kids.forEach(k => {
