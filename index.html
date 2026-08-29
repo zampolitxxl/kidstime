@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7f9">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Экранное время">
+  <title>Экранное время детей</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <style>
+    :root{
+      --bg:#f6f7f9;--card:#fff;--text:#15171a;--muted:#6d737d;--line:#e4e7eb;
+      --accent:#1f6feb;--accent-soft:#eaf2ff;--danger:#d92d20;--danger-soft:#fff0ee;
+      --ok:#2b7a4b;--shadow:0 8px 28px rgba(20,24,32,.07)
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+    .wrap{max-width:960px;margin:0 auto;padding:20px 16px 40px}
+    .top{display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px}
+    h1{font-size:28px;line-height:1.1;margin:0 0 6px}
+    .subtitle{color:var(--muted);font-size:14px}
+    .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;box-shadow:var(--shadow)}
+    .card.over{border:2px solid var(--danger);background:var(--danger-soft);animation:blink 1s infinite}
+    @keyframes blink{0%,100%{filter:none}50%{filter:brightness(.96)}}
+    @media (prefers-reduced-motion:reduce){.card.over{animation:none}}
+    .head{display:flex;align-items:center;gap:12px}
+    .avatar,.initial{width:76px;height:76px;border-radius:50%;flex:none;border:1px solid var(--line);background:#eef1f4;object-fit:cover}
+    .initial{display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:#667085}
+    .name{font-size:21px;font-weight:800}
+    .status{margin-top:3px;color:var(--muted);font-size:14px}
+    .over .status,.over .time{color:var(--danger)}
+    .time{font-size:38px;font-variant-numeric:tabular-nums;font-weight:800;margin-top:18px;letter-spacing:-1px}
+    .limitline{font-size:14px;color:var(--muted);margin-top:2px}
+    .bar{height:9px;background:#eef0f3;border-radius:99px;overflow:hidden;margin:13px 0 15px}
+    .fill{height:100%;background:var(--accent);width:0}
+    .over .fill{background:var(--danger)}
+    .actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+    button,label.filebtn{min-height:48px;border-radius:14px;border:1px solid var(--line);font-size:16px;font-weight:700;padding:0 13px;background:#fff;color:var(--text);display:flex;align-items:center;justify-content:center;text-align:center}
+    button.primary{background:var(--accent);color:white;border-color:var(--accent)}
+    button.stop{background:#18191b;color:#fff;border-color:#18191b}
+    button:active,label.filebtn:active{transform:scale(.985)}
+    .settings{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+    .field{font-size:13px;color:var(--muted)}
+    input[type=number]{margin-top:5px;width:100%;height:46px;border:1px solid var(--line);border-radius:12px;background:#fff;padding:0 12px;font-size:17px;color:var(--text)}
+    input[type=file]{display:none}
+    .filebtn{margin-top:5px;font-size:14px;cursor:pointer}
+    .footer{margin-top:16px;background:#eef1f4;border-radius:15px;padding:13px 15px;color:var(--muted);font-size:13px;line-height:1.4}
+    .reset{min-height:44px;font-size:14px}
+    @media(max-width:760px){.grid{grid-template-columns:1fr}.card{padding:15px}.time{font-size:36px}}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="top">
+      <div>
+        <h1>Экранное время</h1>
+        <div class="subtitle" id="todayLabel">Сегодня</div>
+      </div>
+      <button class="reset" id="resetDay">Сбросить сегодняшний день</button>
+    </div>
+    <section id="grid" class="grid"></section>
+    <div class="footer">
+      Время сохраняется на этом устройстве. Если приложение было закрыто во время запущенного таймера, при следующем открытии прошедшее время будет учтено. В новый календарный день счётчики автоматически начинаются с нуля, а фотографии и лимиты сохраняются.
+    </div>
+  </main>
+<script>
+(() => {
+  const STORAGE_KEY = 'kids-screen-time-v2';
+  const DEFAULTS = [
+    {id:'mark', name:'Марк', initial:'М', limit:60},
+    {id:'sofia', name:'София', initial:'С', limit:60},
+    {id:'filipp', name:'Филипп', initial:'Ф', limit:60}
+  ];
+
+  const dateKey = () => {
+    const d = new Date();
+    return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
+  };
+
+  function initialState(){
+    return {
+      day: dateKey(),
+      kids: DEFAULTS.map(x => ({...x, elapsed:0, running:false, startedAt:null, photo:null}))
+    };
+  }
+
+  function load(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(!raw) return initialState();
+      const parsed = JSON.parse(raw);
+      if(!parsed || !Array.isArray(parsed.kids)) return initialState();
+      const byId = Object.fromEntries(parsed.kids.map(k=>[k.id,k]));
+      const merged = DEFAULTS.map(d => ({...d, ...(byId[d.id]||{})}));
+      return {day: parsed.day || dateKey(), kids: merged};
+    }catch(e){ return initialState(); }
+  }
+
+  let state = load();
+
+  function totalSeconds(k){
+    return k.elapsed + (k.running && k.startedAt ? Math.max(0,(Date.now()-k.startedAt)/1000) : 0);
+  }
+
+  function rolloverIfNeeded(){
+    const today = dateKey();
+    if(state.day === today) return;
+    state.kids.forEach(k => { k.elapsed = 0; k.running = false; k.startedAt = null; });
+    state.day = today;
+    save();
+  }
+
+  function save(){
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  function fmt(sec){
+    sec = Math.max(0, Math.floor(sec));
+    const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60), s = sec%60;
+    return h ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${m}:${String(s).padStart(2,'0')}`;
+  }
+
+  function formatToday(){
+    const f = new Intl.DateTimeFormat('ru-RU',{weekday:'long',day:'numeric',month:'long'});
+    const txt = f.format(new Date());
+    return txt.charAt(0).toUpperCase()+txt.slice(1);
+  }
+
+  const grid = document.getElementById('grid');
+  document.getElementById('todayLabel').textContent = formatToday();
+
+  function render(){
+    rolloverIfNeeded();
+    grid.innerHTML = '';
+    state.kids.forEach(k => {
+      const t = totalSeconds(k);
+      const limitSec = Math.max(60, Number(k.limit||60)*60);
+      const over = t > limitSec;
+      const pct = Math.min(100, t/limitSec*100);
+
+      const card = document.createElement('article');
+      card.className = 'card' + (over ? ' over':'');
+      card.dataset.id = k.id;
+      card.innerHTML = `
+        <div class="head">
+          ${k.photo ? `<img class="avatar" src="${k.photo}" alt="Фото ${k.name}">` : `<div class="initial">${k.initial}</div>`}
+          <div>
+            <div class="name">${k.name}</div>
+            <div class="status">${over ? 'Лимит превышен' : k.running ? 'Смотрит сейчас' : 'Таймер остановлен'}</div>
+          </div>
+        </div>
+        <div class="time">${fmt(t)}</div>
+        <div class="limitline">Лимит сегодня: ${k.limit} мин</div>
+        <div class="bar"><div class="fill" style="width:${pct}%"></div></div>
+        <div class="actions">
+          <button class="${k.running?'stop':'primary'} toggle">${k.running?'Стоп':'Начать'}</button>
+          <button class="clear">Обнулить</button>
+        </div>
+        <div class="settings">
+          <label class="field">Лимит, минут
+            <input class="limit" type="number" inputmode="numeric" min="1" max="600" step="5" value="${k.limit}">
+          </label>
+          <div class="field">Фотография
+            <label class="filebtn">Выбрать фото<input class="photo" type="file" accept="image/*"></label>
+          </div>
+        </div>`;
+
+      card.querySelector('.toggle').addEventListener('click', () => {
+        if(k.running){
+          k.elapsed = totalSeconds(k);
+          k.running = false;
+          k.startedAt = null;
+        }else{
+          k.running = true;
+          k.startedAt = Date.now();
+        }
+        save(); render();
+      });
+
+      card.querySelector('.clear').addEventListener('click', () => {
+        k.elapsed = 0; k.running = false; k.startedAt = null; save(); render();
+      });
+
+      card.querySelector('.limit').addEventListener('change', e => {
+        const v = Math.max(1, Math.min(600, Math.round(Number(e.target.value)||60)));
+        k.limit = v; save(); render();
+      });
+
+      card.querySelector('.photo').addEventListener('change', e => {
+        const file = e.target.files && e.target.files[0];
+        if(!file || !file.type.startsWith('image/')) return;
+        const reader = new FileReader();
+        reader.onload = () => { k.photo = reader.result; save(); render(); };
+        reader.readAsDataURL(file);
+      });
+
+      grid.appendChild(card);
+    });
+  }
+
+  document.getElementById('resetDay').addEventListener('click', () => {
+    state.kids.forEach(k => { k.elapsed=0; k.running=false; k.startedAt=null; });
+    state.day=dateKey(); save(); render();
+  });
+
+  render();
+  setInterval(() => {
+    rolloverIfNeeded();
+    state.kids.forEach(k => {
+      const card = grid.querySelector(`[data-id="${k.id}"]`);
+      if(!card) return;
+      const t = totalSeconds(k);
+      const limitSec = Math.max(60, Number(k.limit||60)*60);
+      const over = t > limitSec;
+      const pct = Math.min(100, t/limitSec*100);
+      card.classList.toggle('over', over);
+      card.querySelector('.time').textContent = fmt(t);
+      card.querySelector('.status').textContent = over ? 'Лимит превышен' : k.running ? 'Смотрит сейчас' : 'Таймер остановлен';
+      card.querySelector('.fill').style.width = pct + '%';
+    });
+    save();
+  },1000);
+
+  if('serviceWorker' in navigator){
+    window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js').catch(()=>{}));
+  }
+})();
+</script>
+</body>
+</html>
