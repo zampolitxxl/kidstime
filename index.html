@@ -29,9 +29,12 @@
     .card.warning{border:2px solid #d6a400;background:var(--warn-bg)}
     .card.warning .remaining,.card.warning .status{color:#8a6a00;font-weight:700}
     .card.warning .fill{background:#d6a400}
+    .card.breakdue{border:3px solid #e28a00;background:#fff4dc;animation:breakpulse .8s infinite}
+    .card.breakdue .status,.card.breakdue .breakline{color:#a35c00;font-weight:800}
+    @keyframes breakpulse{0%,100%{filter:none}50%{filter:brightness(.94)}}
     .card.over{border:2px solid var(--danger);background:var(--danger-soft);animation:blink 1s infinite}
     @keyframes blink{0%,100%{filter:none}50%{filter:brightness(.96)}}
-    @media (prefers-reduced-motion:reduce){.card.over{animation:none}}
+    @media (prefers-reduced-motion:reduce){.card.over,.card.breakdue{animation:none}}
     .head{display:flex;align-items:center;gap:12px}
     .avatar,.initial{width:76px;height:76px;border-radius:50%;flex:none;border:1px solid var(--line);background:#eef1f4;object-fit:cover}
     .initial{display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:#667085}
@@ -41,6 +44,7 @@
     .time{font-size:38px;font-variant-numeric:tabular-nums;font-weight:800;margin-top:18px;letter-spacing:-1px}
     .limitline{font-size:14px;color:var(--muted);margin-top:2px}
     .remaining{font-size:16px;font-weight:700;margin-top:8px;color:var(--ok)}
+    .breakline{font-size:15px;font-weight:700;margin-top:6px;color:#775b00}
     .bar{height:9px;background:#eef0f3;border-radius:99px;overflow:hidden;margin:13px 0 15px}
     .fill{height:100%;background:var(--accent);width:0}
     .over .fill{background:var(--danger)}
@@ -107,7 +111,7 @@
       </div>
       <section id="grid" class="grid"></section>
       <div class="footer">
-        Данные синхронизируются через Firebase. Если один из родителей запускает или останавливает таймер, изменение появляется на остальных устройствах. Фотографии и лимиты тоже общие.
+        Данные синхронизируются через Firebase. Если один из родителей запускает или останавливает таймер, изменение появляется на остальных устройствах. Фотографии, лимиты и настройки перерывов тоже общие. Звуковой сигнал работает, когда приложение открыто; на iPhone/iPad полностью закрытое приложение iOS может не разбудить.
       </div>
     </section>
   </main>
@@ -135,9 +139,9 @@ const STORAGE_KEY = 'kids-screen-time-v5';
 const PHOTO_DB = 'kids-screen-time-photos';
 const PHOTO_STORE = 'photos';
 const DEFAULTS = [
-  {id:'mark', name:'Марк', initial:'М', limit:60},
-  {id:'sofia', name:'София', initial:'С', limit:60},
-  {id:'filipp', name:'Филипп', initial:'Ф', limit:60}
+  {id:'mark', name:'Марк', initial:'М', limit:60, breakEvery:30},
+  {id:'sofia', name:'София', initial:'С', limit:60, breakEvery:30},
+  {id:'filipp', name:'Филипп', initial:'Ф', limit:60, breakEvery:30}
 ];
 
 const setup = document.getElementById('setup');
@@ -171,7 +175,7 @@ function dateKey(){
 function initialState(){
   return {
     day: dateKey(),
-    kids: DEFAULTS.map(x => ({...x, elapsed:0, running:false, startedAt:null, photo:null, photoDataUrl:null}))
+    kids: DEFAULTS.map(x => ({...x, elapsed:0, running:false, startedAt:null, breakElapsed:0, breakStartedAt:null, breakDue:false, photo:null, photoDataUrl:null}))
   };
 }
 
@@ -182,7 +186,7 @@ function loadLocal(){
     const parsed = JSON.parse(raw);
     if(!parsed || !Array.isArray(parsed.kids)) return initialState();
     const byId = Object.fromEntries(parsed.kids.map(k=>[k.id,k]));
-    const merged = DEFAULTS.map(d => ({...d, ...(byId[d.id]||{}), photo:null, photoDataUrl:null}));
+    const merged = DEFAULTS.map(d => ({...d, breakElapsed:0, breakStartedAt:null, breakDue:false, ...(byId[d.id]||{}), photo:null, photoDataUrl:null}));
     return {day: parsed.day || dateKey(), kids: merged};
   }catch(e){
     return initialState();
@@ -193,8 +197,9 @@ function saveLocal(){
   const safe = {
     day: state.day,
     kids: state.kids.map(k => ({
-      id:k.id,name:k.name,initial:k.initial,limit:k.limit,
-      elapsed:k.elapsed,running:k.running,startedAt:k.startedAt
+      id:k.id,name:k.name,initial:k.initial,limit:k.limit,breakEvery:k.breakEvery,
+      elapsed:k.elapsed,running:k.running,startedAt:k.startedAt,
+      breakElapsed:k.breakElapsed||0,breakStartedAt:k.breakStartedAt||null,breakDue:Boolean(k.breakDue)
     }))
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(safe));
@@ -259,6 +264,50 @@ function formatToday(){
   return txt.charAt(0).toUpperCase()+txt.slice(1);
 }
 
+
+function breakSeconds(k){
+  const base=Number(k.breakElapsed||0);
+  if(!k.running || !k.breakStartedAt) return base;
+  return base + Math.max(0,Math.floor((Date.now()-Number(k.breakStartedAt))/1000));
+}
+
+function breakRemainingSeconds(k){
+  const every=Math.max(1,Number(k.breakEvery||30))*60;
+  return Math.max(0,every-breakSeconds(k));
+}
+
+let audioCtx=null;
+function unlockAudio(){
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC) return;
+    if(!audioCtx) audioCtx=new AC();
+    if(audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});
+  }catch(e){}
+}
+
+function playBreakSound(){
+  try{
+    unlockAudio();
+    if(!audioCtx) return;
+    const now=audioCtx.currentTime;
+    [0,0.28,0.56].forEach((delay,i)=>{
+      const osc=audioCtx.createOscillator();
+      const gain=audioCtx.createGain();
+      osc.type='sine';
+      osc.frequency.setValueAtTime(i===1?880:740,now+delay);
+      gain.gain.setValueAtTime(0.0001,now+delay);
+      gain.gain.exponentialRampToValueAtTime(0.22,now+delay+0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001,now+delay+0.20);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(now+delay); osc.stop(now+delay+0.22);
+    });
+  }catch(e){}
+}
+
+document.addEventListener('pointerdown',unlockAudio,{once:true});
+document.addEventListener('keydown',unlockAudio,{once:true});
+
 function userChildRef(id){
   return doc(db,'users',currentUser.uid,'children',id);
 }
@@ -316,9 +365,13 @@ function cleanCloudKid(k){
   return {
     id:k.id,name:k.name,initial:k.initial,
     limit:Number(k.limit||60),
+    breakEvery:Number(k.breakEvery||30),
     elapsed:Number(k.elapsed||0),
     running:Boolean(k.running),
     startedAt:k.startedAt ? Number(k.startedAt) : null,
+    breakElapsed:Number(k.breakElapsed||0),
+    breakStartedAt:k.breakStartedAt ? Number(k.breakStartedAt) : null,
+    breakDue:Boolean(k.breakDue),
     day:state.day,
     photoDataUrl:k.photoDataUrl||null,
     updatedAt:serverTimestamp()
@@ -335,7 +388,7 @@ async function resetForNewDayIfNeeded(){
   state.day=dateKey();
   const batch=writeBatch(db);
   for(const k of state.kids){
-    k.elapsed=0;k.running=false;k.startedAt=null;
+    k.elapsed=0;k.running=false;k.startedAt=null;k.breakElapsed=0;k.breakStartedAt=null;k.breakDue=false;
     batch.set(userChildRef(k.id), cleanCloudKid(k), {merge:true});
   }
   batch.set(userMetaRef(), {day:state.day,updatedAt:serverTimestamp()}, {merge:true});
@@ -391,14 +444,18 @@ async function startSync(){
       const merged={
         ...current,...def,
         limit:Number(d.limit||def.limit),
+        breakEvery:Number(d.breakEvery||def.breakEvery||30),
         elapsed:Number(d.elapsed||0),
         running:Boolean(d.running),
         startedAt:d.startedAt ? Number(d.startedAt) : null,
+        breakElapsed:Number(d.breakElapsed||0),
+        breakStartedAt:d.breakStartedAt ? Number(d.breakStartedAt) : null,
+        breakDue:Boolean(d.breakDue),
         photoDataUrl:d.photoDataUrl||null,
         photo:d.photoDataUrl||null
       };
       if(d.day && d.day!==dateKey()){
-        merged.elapsed=0;merged.running=false;merged.startedAt=null;
+        merged.elapsed=0;merged.running=false;merged.startedAt=null;merged.breakElapsed=0;merged.breakStartedAt=null;merged.breakDue=false;
       }
       if(idx>=0) state.kids[idx]=merged; else state.kids.push(merged);
       state.day=d.day||dateKey();
@@ -429,29 +486,35 @@ function render(){
     const exceeded=Math.max(0,t-limitSec);
     const warning=!over && remaining<limitSec*0.5;
     const pct=Math.min(100,t/limitSec*100);
+    const bRemain=breakRemainingSeconds(k);
+    const breakDue=Boolean(k.breakDue);
 
     const card=document.createElement('article');
-    card.className='card'+(over?' over':warning?' warning':'');
+    card.className='card'+(breakDue?' breakdue':over?' over':warning?' warning':'');
     card.dataset.id=k.id;
     card.innerHTML=`
       <div class="head">
         ${k.photoDataUrl ? `<img class="avatar" src="${k.photoDataUrl}" alt="Фото ${k.name}">` : `<div class="initial">${k.initial}</div>`}
         <div>
           <div class="name">${k.name}</div>
-          <div class="status">${over?'Лимит превышен':warning?'Осталось меньше половины':k.running?'Смотрит сейчас':'Таймер остановлен'}</div>
+          <div class="status">${breakDue?'Пора на перерыв!':over?'Лимит превышен':warning?'Осталось меньше половины':k.running?'Смотрит сейчас':'Таймер остановлен'}</div>
         </div>
       </div>
       <div class="time">${fmt(t)}</div>
       <div class="limitline">Лимит сегодня: ${k.limit} мин</div>
       <div class="remaining">${over?`Превышение: ${fmt(exceeded)}`:`Осталось: ${fmt(remaining)}`}</div>
+      <div class="breakline">${breakDue?`Перерыв сейчас`:`До перерыва: ${fmt(bRemain)}`}</div>
       <div class="bar"><div class="fill" style="width:${pct}%"></div></div>
       <div class="actions">
-        <button class="${k.running?'stop':'primary'} toggle">${k.running?'Стоп':'Начать'}</button>
+        <button class="${k.running?'stop':'primary'} toggle">${k.running?'Стоп':k.breakDue?'Продолжить после перерыва':'Начать'}</button>
         <button class="clear">Обнулить</button>
       </div>
       <div class="settings">
         <label class="field">Лимит, минут
           <input class="limit" type="number" inputmode="numeric" min="1" max="600" step="5" value="${k.limit}">
+        </label>
+        <label class="field">Перерыв через, минут
+          <input class="breakEvery" type="number" inputmode="numeric" min="1" max="180" step="5" value="${k.breakEvery||30}">
         </label>
         <div class="field">Фотография
           <label class="filebtn">Выбрать фото<input class="photo" type="file" accept="image/*"></label>
@@ -463,9 +526,16 @@ function render(){
         setCloudStatus('Сохранение…');
         if(k.running){
           k.elapsed=totalSeconds(k);
-          k.running=false;k.startedAt=null;
+          k.breakElapsed=breakSeconds(k);
+          k.running=false;k.startedAt=null;k.breakStartedAt=null;
         }else{
-          k.running=true;k.startedAt=Date.now();
+          if(k.breakDue){
+            k.breakDue=false;
+            k.breakElapsed=0;
+          }
+          const now=Date.now();
+          k.running=true;k.startedAt=now;k.breakStartedAt=now;
+          unlockAudio();
         }
         saveLocal();render();
         await pushKid(k);
@@ -476,7 +546,7 @@ function render(){
     });
 
     card.querySelector('.clear').addEventListener('click',async()=>{
-      k.elapsed=0;k.running=false;k.startedAt=null;
+      k.elapsed=0;k.running=false;k.startedAt=null;k.breakElapsed=0;k.breakStartedAt=null;k.breakDue=false;
       saveLocal();render();
       try{await pushKid(k);setCloudStatus('Синхронизировано',true);}
       catch(e){setCloudStatus('Не удалось сохранить',false,true);}
@@ -484,6 +554,14 @@ function render(){
 
     card.querySelector('.limit').addEventListener('change',async e=>{
       k.limit=Math.max(1,Math.min(600,Math.round(Number(e.target.value)||60)));
+      saveLocal();render();
+      try{await pushKid(k);setCloudStatus('Синхронизировано',true);}
+      catch(err){setCloudStatus('Не удалось сохранить',false,true);}
+    });
+
+    card.querySelector('.breakEvery').addEventListener('change',async e=>{
+      k.breakEvery=Math.max(1,Math.min(180,Math.round(Number(e.target.value)||30)));
+      if((k.breakElapsed||0) > k.breakEvery*60) k.breakElapsed=0;
       saveLocal();render();
       try{await pushKid(k);setCloudStatus('Синхронизировано',true);}
       catch(err){setCloudStatus('Не удалось сохранить',false,true);}
@@ -515,7 +593,7 @@ function render(){
 
 document.getElementById('resetDay').addEventListener('click',async()=>{
   state.day=dateKey();
-  for(const k of state.kids){k.elapsed=0;k.running=false;k.startedAt=null;}
+  for(const k of state.kids){k.elapsed=0;k.running=false;k.startedAt=null;k.breakElapsed=0;k.breakStartedAt=null;k.breakDue=false;}
   saveLocal();render();
   try{
     const batch=writeBatch(db);
@@ -590,6 +668,17 @@ setInterval(()=>{
   if(!currentUser) return;
   resetForNewDayIfNeeded().catch(()=>{});
   state.kids.forEach(k=>{
+    if(k.running && !k.breakDue && breakRemainingSeconds(k)<=0){
+      k.elapsed=totalSeconds(k);
+      k.breakElapsed=breakSeconds(k);
+      k.running=false;
+      k.startedAt=null;
+      k.breakStartedAt=null;
+      k.breakDue=true;
+      saveLocal();
+      playBreakSound();
+      pushKid(k).catch(()=>{});
+    }
     const card=grid.querySelector(`[data-id="${k.id}"]`);
     if(!card) return;
     const t=totalSeconds(k);
@@ -599,11 +688,16 @@ setInterval(()=>{
     const exceeded=Math.max(0,t-limitSec);
     const warning=!over&&remaining<limitSec*0.5;
     const pct=Math.min(100,t/limitSec*100);
-    card.classList.toggle('over',over);
-    card.classList.toggle('warning',warning);
+    const breakDue=Boolean(k.breakDue);
+    const bRemain=breakRemainingSeconds(k);
+    card.classList.toggle('breakdue',breakDue);
+    card.classList.toggle('over',over && !breakDue);
+    card.classList.toggle('warning',warning && !breakDue);
     card.querySelector('.time').textContent=fmt(t);
-    card.querySelector('.status').textContent=over?'Лимит превышен':warning?'Осталось меньше половины':k.running?'Смотрит сейчас':'Таймер остановлен';
+    card.querySelector('.status').textContent=breakDue?'Пора на перерыв!':over?'Лимит превышен':warning?'Осталось меньше половины':k.running?'Смотрит сейчас':'Таймер остановлен';
     card.querySelector('.remaining').textContent=over?`Превышение: ${fmt(exceeded)}`:`Осталось: ${fmt(remaining)}`;
+    const bl=card.querySelector('.breakline'); if(bl) bl.textContent=breakDue?'Перерыв сейчас':`До перерыва: ${fmt(bRemain)}`;
+    const tg=card.querySelector('.toggle'); if(tg) { tg.textContent=k.running?'Стоп':breakDue?'Продолжить после перерыва':'Начать'; tg.className=(k.running?'stop':'primary')+' toggle'; }
     card.querySelector('.fill').style.width=pct+'%';
   });
 },1000);
