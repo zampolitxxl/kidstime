@@ -69,7 +69,7 @@
   </main>
 <script>
 (() => {
-  const STORAGE_KEY = 'kids-screen-time-v4';
+  const STORAGE_KEY = 'kids-screen-time-v5';
   const PHOTO_DB = 'kids-screen-time-photos';
   const PHOTO_STORE = 'photos';
 
@@ -115,9 +115,6 @@
     if(record instanceof Blob) return record; // совместимость с v3
     if(record.bytes) return new Blob([record.bytes], {type: record.type || 'image/jpeg'});
     return null;
-  });
-    db.close();
-    return blob;
   }
 
   async function loadStoredPhotos(){
