@@ -14,7 +14,7 @@
     :root{
       --bg:#f6f7f9;--card:#fff;--text:#15171a;--muted:#6d737d;--line:#e4e7eb;
       --accent:#1f6feb;--accent-soft:#eaf2ff;--danger:#d92d20;--danger-soft:#fff0ee;
-      --ok:#2b7a4b;--shadow:0 8px 28px rgba(20,24,32,.07)
+      --ok:#2b7a4b;--warn:#a87300;--warn-bg:#fff8d8;--shadow:0 8px 28px rgba(20,24,32,.07)
     }
     *{box-sizing:border-box}
     body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
@@ -22,8 +22,13 @@
     .top{display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px}
     h1{font-size:28px;line-height:1.1;margin:0 0 6px}
     .subtitle{color:var(--muted);font-size:14px}
+    .cloudline{display:flex;align-items:center;gap:7px;margin-top:5px;color:var(--muted);font-size:13px}
+    .dot{width:8px;height:8px;border-radius:50%;background:#98a2b3}.dot.ok{background:#2b7a4b}.dot.bad{background:#d92d20}
     .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
     .card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;box-shadow:var(--shadow)}
+    .card.warning{border:2px solid #d6a400;background:var(--warn-bg)}
+    .card.warning .remaining,.card.warning .status{color:#8a6a00;font-weight:700}
+    .card.warning .fill{background:#d6a400}
     .card.over{border:2px solid var(--danger);background:var(--danger-soft);animation:blink 1s infinite}
     @keyframes blink{0%,100%{filter:none}50%{filter:brightness(.96)}}
     @media (prefers-reduced-motion:reduce){.card.over{animation:none}}
@@ -35,6 +40,7 @@
     .over .status,.over .time{color:var(--danger)}
     .time{font-size:38px;font-variant-numeric:tabular-nums;font-weight:800;margin-top:18px;letter-spacing:-1px}
     .limitline{font-size:14px;color:var(--muted);margin-top:2px}
+    .remaining{font-size:16px;font-weight:700;margin-top:8px;color:var(--ok)}
     .bar{height:9px;background:#eef0f3;border-radius:99px;overflow:hidden;margin:13px 0 15px}
     .fill{height:100%;background:var(--accent);width:0}
     .over .fill{background:var(--danger)}
@@ -42,266 +48,561 @@
     button,label.filebtn{min-height:48px;border-radius:14px;border:1px solid var(--line);font-size:16px;font-weight:700;padding:0 13px;background:#fff;color:var(--text);display:flex;align-items:center;justify-content:center;text-align:center}
     button.primary{background:var(--accent);color:white;border-color:var(--accent)}
     button.stop{background:#18191b;color:#fff;border-color:#18191b}
+    button:disabled{opacity:.5}
     button:active,label.filebtn:active{transform:scale(.985)}
     .settings{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
     .field{font-size:13px;color:var(--muted)}
-    input[type=number]{margin-top:5px;width:100%;height:46px;border:1px solid var(--line);border-radius:12px;background:#fff;padding:0 12px;font-size:17px;color:var(--text)}
+    input[type=number],input[type=email],input[type=password]{margin-top:5px;width:100%;height:46px;border:1px solid var(--line);border-radius:12px;background:#fff;padding:0 12px;font-size:17px;color:var(--text)}
     input[type=file]{display:none}
     .filebtn{margin-top:5px;font-size:14px;cursor:pointer}
     .footer{margin-top:16px;background:#eef1f4;border-radius:15px;padding:13px 15px;color:var(--muted);font-size:13px;line-height:1.4}
     .reset{min-height:44px;font-size:14px}
-    @media(max-width:760px){.grid{grid-template-columns:1fr}.card{padding:15px}.time{font-size:36px}}
+    .auth{max-width:520px;margin:30px auto;background:#fff;border:1px solid var(--line);border-radius:22px;padding:20px;box-shadow:var(--shadow)}
+    .auth h2{margin:0 0 6px;font-size:23px}
+    .auth p{margin:0 0 16px;color:var(--muted);font-size:14px;line-height:1.45}
+    .authgrid{display:grid;gap:10px}
+    .authactions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+    .msg{margin-top:12px;font-size:13px;color:var(--muted);line-height:1.4}.msg.error{color:var(--danger)}
+    .hidden{display:none!important}
+    @media(max-width:760px){.grid{grid-template-columns:1fr}.card{padding:15px}.time{font-size:36px}.authactions{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
   <main class="wrap">
-    <div class="top">
-      <div>
-        <h1>Экранное время</h1>
-        <div class="subtitle" id="todayLabel">Сегодня</div>
+    <section id="setup" class="auth hidden">
+      <h2>Нужно подключить Firebase</h2>
+      <p>В файле <b>firebase-config.js</b> пока стоят заглушки. Вставьте туда конфигурацию вашего Firebase-проекта и обновите GitHub Pages.</p>
+      <div class="msg">После этого здесь появится вход в общий семейный аккаунт.</div>
+    </section>
+
+    <section id="authBox" class="auth hidden">
+      <h2>Семейная синхронизация</h2>
+      <p>На первом устройстве создайте один семейный аккаунт. На iPhone, iPad и MacBook входите под теми же данными.</p>
+      <div class="authgrid">
+        <label class="field">Email
+          <input id="email" type="email" autocomplete="username" placeholder="family@example.com">
+        </label>
+        <label class="field">Пароль
+          <input id="password" type="password" autocomplete="current-password" minlength="6" placeholder="Минимум 6 символов">
+        </label>
       </div>
-      <button class="reset" id="resetDay">Сбросить сегодняшний день</button>
-    </div>
-    <section id="grid" class="grid"></section>
-    <div class="footer">
-      Время сохраняется на этом устройстве. Если приложение было закрыто во время запущенного таймера, при следующем открытии прошедшее время будет учтено. В новый календарный день счётчики автоматически начинаются с нуля, а фотографии и лимиты сохраняются.
-    </div>
+      <div class="authactions">
+        <button id="login" class="primary">Войти</button>
+        <button id="register">Создать семейный аккаунт</button>
+      </div>
+      <div id="authMsg" class="msg"></div>
+    </section>
+
+    <section id="app" class="hidden">
+      <div class="top">
+        <div>
+          <h1>Экранное время</h1>
+          <div class="subtitle" id="todayLabel">Сегодня</div>
+          <div class="cloudline"><span id="cloudDot" class="dot"></span><span id="cloudStatus">Подключение…</span></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="reset" id="resetDay">Сбросить сегодняшний день</button>
+          <button class="reset" id="logout">Выйти</button>
+        </div>
+      </div>
+      <section id="grid" class="grid"></section>
+      <div class="footer">
+        Данные синхронизируются через Firebase. Если один из родителей запускает или останавливает таймер, изменение появляется на остальных устройствах. Фотографии и лимиты тоже общие.
+      </div>
+    </section>
   </main>
-<script>
-(() => {
-  const STORAGE_KEY = 'kids-screen-time-v5';
-  const PHOTO_DB = 'kids-screen-time-photos';
-  const PHOTO_STORE = 'photos';
 
-  function openPhotoDB(){
-    return new Promise((resolve,reject)=>{
-      const req=indexedDB.open(PHOTO_DB,1);
-      req.onupgradeneeded=()=> {
-        const db=req.result;
-        if(!db.objectStoreNames.contains(PHOTO_STORE)) db.createObjectStore(PHOTO_STORE);
-      };
-      req.onsuccess=()=>resolve(req.result);
-      req.onerror=()=>reject(req.error);
-    });
+<script type="module">
+import { firebaseConfig } from './firebase-config.js';
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js';
+import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword,
+  createUserWithEmailAndPassword, signOut
+} from 'https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js';
+import {
+  getFirestore, doc, getDoc, setDoc, onSnapshot, writeBatch, serverTimestamp
+} from 'https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js';
+
+const STORAGE_KEY = 'kids-screen-time-v5';
+const PHOTO_DB = 'kids-screen-time-photos';
+const PHOTO_STORE = 'photos';
+const DEFAULTS = [
+  {id:'mark', name:'Марк', initial:'М', limit:60},
+  {id:'sofia', name:'София', initial:'С', limit:60},
+  {id:'filipp', name:'Филипп', initial:'Ф', limit:60}
+];
+
+const setup = document.getElementById('setup');
+const authBox = document.getElementById('authBox');
+const appBox = document.getElementById('app');
+const grid = document.getElementById('grid');
+const authMsg = document.getElementById('authMsg');
+const cloudDot = document.getElementById('cloudDot');
+const cloudStatus = document.getElementById('cloudStatus');
+
+let auth = null;
+let db = null;
+let currentUser = null;
+let state = initialState();
+let unsubscribers = [];
+let cloudReady = false;
+let migrating = false;
+
+function configReady(){
+  return firebaseConfig &&
+    typeof firebaseConfig.apiKey === 'string' &&
+    firebaseConfig.apiKey &&
+    !firebaseConfig.apiKey.includes('ВСТАВЬТЕ');
+}
+
+function dateKey(){
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
+}
+
+function initialState(){
+  return {
+    day: dateKey(),
+    kids: DEFAULTS.map(x => ({...x, elapsed:0, running:false, startedAt:null, photo:null, photoDataUrl:null}))
+  };
+}
+
+function loadLocal(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(!raw) return initialState();
+    const parsed = JSON.parse(raw);
+    if(!parsed || !Array.isArray(parsed.kids)) return initialState();
+    const byId = Object.fromEntries(parsed.kids.map(k=>[k.id,k]));
+    const merged = DEFAULTS.map(d => ({...d, ...(byId[d.id]||{}), photo:null, photoDataUrl:null}));
+    return {day: parsed.day || dateKey(), kids: merged};
+  }catch(e){
+    return initialState();
   }
+}
 
-  async function savePhotoBlob(id, blob){
-    const buffer = await blob.arrayBuffer();
-    const record = {
-      bytes: buffer,
-      type: blob.type || 'image/jpeg'
+function saveLocal(){
+  const safe = {
+    day: state.day,
+    kids: state.kids.map(k => ({
+      id:k.id,name:k.name,initial:k.initial,limit:k.limit,
+      elapsed:k.elapsed,running:k.running,startedAt:k.startedAt
+    }))
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(safe));
+}
+
+function openPhotoDB(){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open(PHOTO_DB,1);
+    req.onupgradeneeded=()=>{
+      const dbi=req.result;
+      if(!dbi.objectStoreNames.contains(PHOTO_STORE)) dbi.createObjectStore(PHOTO_STORE);
     };
-    const db=await openPhotoDB();
-    await new Promise((resolve,reject)=>{
-      const tx=db.transaction(PHOTO_STORE,'readwrite');
-      tx.objectStore(PHOTO_STORE).put(record,id);
-      tx.oncomplete=resolve;
-      tx.onerror=()=>reject(tx.error);
-      tx.onabort=()=>reject(tx.error);
-    });
-    db.close();
-  }
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+}
 
-  async function getPhotoBlob(id){
-    const db=await openPhotoDB();
+async function getLocalPhotoBlob(id){
+  try{
+    const dbi=await openPhotoDB();
     const record=await new Promise((resolve,reject)=>{
-      const tx=db.transaction(PHOTO_STORE,'readonly');
+      const tx=dbi.transaction(PHOTO_STORE,'readonly');
       const req=tx.objectStore(PHOTO_STORE).get(id);
       req.onsuccess=()=>resolve(req.result||null);
       req.onerror=()=>reject(req.error);
     });
-    db.close();
+    dbi.close();
     if(!record) return null;
-    if(record instanceof Blob) return record; // совместимость с v3
-    if(record.bytes) return new Blob([record.bytes], {type: record.type || 'image/jpeg'});
+    if(record instanceof Blob) return record;
+    if(record.bytes) return new Blob([record.bytes], {type:record.type||'image/jpeg'});
     return null;
-  }
+  }catch(e){ return null; }
+}
 
-  async function loadStoredPhotos(){
-    for(const k of state.kids){
-      try{
-        const blob=await getPhotoBlob(k.id);
-        if(blob){
-          if(k.photo && String(k.photo).startsWith('blob:')) URL.revokeObjectURL(k.photo);
-          k.photo=URL.createObjectURL(blob);
-        }
-      }catch(e){}
-    }
-    render();
-  }
-  const DEFAULTS = [
-    {id:'mark', name:'Марк', initial:'М', limit:60},
-    {id:'sofia', name:'София', initial:'С', limit:60},
-    {id:'filipp', name:'Филипп', initial:'Ф', limit:60}
-  ];
-
-  const dateKey = () => {
-    const d = new Date();
-    return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
-  };
-
-  function initialState(){
-    return {
-      day: dateKey(),
-      kids: DEFAULTS.map(x => ({...x, elapsed:0, running:false, startedAt:null, photo:null}))
-    };
-  }
-
-  function load(){
-    try{
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if(!raw) return initialState();
-      const parsed = JSON.parse(raw);
-      if(!parsed || !Array.isArray(parsed.kids)) return initialState();
-      const byId = Object.fromEntries(parsed.kids.map(k=>[k.id,k]));
-      const merged = DEFAULTS.map(d => ({...d, ...(byId[d.id]||{})}));
-      return {day: parsed.day || dateKey(), kids: merged};
-    }catch(e){ return initialState(); }
-  }
-
-  let state = load();
-
-  function totalSeconds(k){
-    return k.elapsed + (k.running && k.startedAt ? Math.max(0,(Date.now()-k.startedAt)/1000) : 0);
-  }
-
-  function rolloverIfNeeded(){
-    const today = dateKey();
-    if(state.day === today) return;
-    state.kids.forEach(k => { k.elapsed = 0; k.running = false; k.startedAt = null; });
-    state.day = today;
-    save();
-  }
-
-  function save(){
-    const safeState = {
-      day: state.day,
-      kids: state.kids.map(k => ({...k, photo:null}))
-    };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(safeState));
-  }
-
-  function fmt(sec){
-    sec = Math.max(0, Math.floor(sec));
-    const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60), s = sec%60;
-    return h ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${m}:${String(s).padStart(2,'0')}`;
-  }
-
-  function formatToday(){
-    const f = new Intl.DateTimeFormat('ru-RU',{weekday:'long',day:'numeric',month:'long'});
-    const txt = f.format(new Date());
-    return txt.charAt(0).toUpperCase()+txt.slice(1);
-  }
-
-  const grid = document.getElementById('grid');
-  document.getElementById('todayLabel').textContent = formatToday();
-
-  function render(){
-    rolloverIfNeeded();
-    grid.innerHTML = '';
-    state.kids.forEach(k => {
-      const t = totalSeconds(k);
-      const limitSec = Math.max(60, Number(k.limit||60)*60);
-      const over = t > limitSec;
-      const pct = Math.min(100, t/limitSec*100);
-
-      const card = document.createElement('article');
-      card.className = 'card' + (over ? ' over':'');
-      card.dataset.id = k.id;
-      card.innerHTML = `
-        <div class="head">
-          ${k.photo ? `<img class="avatar" src="${k.photo}" alt="Фото ${k.name}">` : `<div class="initial">${k.initial}</div>`}
-          <div>
-            <div class="name">${k.name}</div>
-            <div class="status">${over ? 'Лимит превышен' : k.running ? 'Смотрит сейчас' : 'Таймер остановлен'}</div>
-          </div>
-        </div>
-        <div class="time">${fmt(t)}</div>
-        <div class="limitline">Лимит сегодня: ${k.limit} мин</div>
-        <div class="bar"><div class="fill" style="width:${pct}%"></div></div>
-        <div class="actions">
-          <button class="${k.running?'stop':'primary'} toggle">${k.running?'Стоп':'Начать'}</button>
-          <button class="clear">Обнулить</button>
-        </div>
-        <div class="settings">
-          <label class="field">Лимит, минут
-            <input class="limit" type="number" inputmode="numeric" min="1" max="600" step="5" value="${k.limit}">
-          </label>
-          <div class="field">Фотография
-            <label class="filebtn">Выбрать фото<input class="photo" type="file" accept="image/*"></label>
-          </div>
-        </div>`;
-
-      card.querySelector('.toggle').addEventListener('click', () => {
-        if(k.running){
-          k.elapsed = totalSeconds(k);
-          k.running = false;
-          k.startedAt = null;
-        }else{
-          k.running = true;
-          k.startedAt = Date.now();
-        }
-        save(); render();
-      });
-
-      card.querySelector('.clear').addEventListener('click', () => {
-        k.elapsed = 0; k.running = false; k.startedAt = null; save(); render();
-      });
-
-      card.querySelector('.limit').addEventListener('change', e => {
-        const v = Math.max(1, Math.min(600, Math.round(Number(e.target.value)||60)));
-        k.limit = v; save(); render();
-      });
-
-      card.querySelector('.photo').addEventListener('change', async e => {
-        const file = e.target.files && e.target.files[0];
-        if(!file || !file.type.startsWith('image/')) return;
-        try{
-          await savePhotoBlob(k.id, file);
-          if(k.photo && String(k.photo).startsWith('blob:')) URL.revokeObjectURL(k.photo);
-          k.photo = URL.createObjectURL(file);
-          save();
-          render();
-        }catch(err){
-          alert('Не удалось сохранить фотографию на этом iPad.');
-        }
-      });
-
-      grid.appendChild(card);
+async function saveLocalPhotoBlob(id, blob){
+  try{
+    const buffer=await blob.arrayBuffer();
+    const dbi=await openPhotoDB();
+    await new Promise((resolve,reject)=>{
+      const tx=dbi.transaction(PHOTO_STORE,'readwrite');
+      tx.objectStore(PHOTO_STORE).put({bytes:buffer,type:blob.type||'image/jpeg'},id);
+      tx.oncomplete=resolve;
+      tx.onerror=()=>reject(tx.error);
     });
-  }
+    dbi.close();
+  }catch(e){}
+}
 
-  document.getElementById('resetDay').addEventListener('click', () => {
-    state.kids.forEach(k => { k.elapsed=0; k.running=false; k.startedAt=null; });
-    state.day=dateKey(); save(); render();
+function totalSeconds(k){
+  return Number(k.elapsed||0) + (k.running && k.startedAt ? Math.max(0,(Date.now()-Number(k.startedAt))/1000) : 0);
+}
+
+function fmt(sec){
+  sec=Math.max(0,Math.floor(sec));
+  const h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=sec%60;
+  return h ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${m}:${String(s).padStart(2,'0')}`;
+}
+
+function formatToday(){
+  const f=new Intl.DateTimeFormat('ru-RU',{weekday:'long',day:'numeric',month:'long'});
+  const txt=f.format(new Date());
+  return txt.charAt(0).toUpperCase()+txt.slice(1);
+}
+
+function userChildRef(id){
+  return doc(db,'users',currentUser.uid,'children',id);
+}
+
+function userMetaRef(){
+  return doc(db,'users',currentUser.uid,'meta','state');
+}
+
+function setCloudStatus(text, ok=false, bad=false){
+  cloudStatus.textContent=text;
+  cloudDot.className='dot'+(ok?' ok':bad?' bad':'');
+}
+
+async function blobToDataUrl(blob){
+  return await new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result));
+    reader.onerror=()=>reject(reader.error);
+    reader.readAsDataURL(blob);
   });
+}
 
-  render();
-  loadStoredPhotos();
-  setInterval(() => {
-    rolloverIfNeeded();
-    state.kids.forEach(k => {
-      const card = grid.querySelector(`[data-id="${k.id}"]`);
-      if(!card) return;
-      const t = totalSeconds(k);
-      const limitSec = Math.max(60, Number(k.limit||60)*60);
-      const over = t > limitSec;
-      const pct = Math.min(100, t/limitSec*100);
-      card.classList.toggle('over', over);
-      card.querySelector('.time').textContent = fmt(t);
-      card.querySelector('.status').textContent = over ? 'Лимит превышен' : k.running ? 'Смотрит сейчас' : 'Таймер остановлен';
-      card.querySelector('.fill').style.width = pct + '%';
+async function compressImage(file){
+  const directFallback = async () => {
+    if(file.size > 650000) throw new Error('Фото слишком большое для облачной базы');
+    return await blobToDataUrl(file);
+  };
+  try{
+    const url=URL.createObjectURL(file);
+    const img=new Image();
+    const loaded=await new Promise((resolve,reject)=>{
+      img.onload=()=>resolve(true);
+      img.onerror=()=>reject(new Error('decode'));
+      img.src=url;
     });
-    save();
-  },1000);
-
-  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') save(); });
-  window.addEventListener('pagehide', save);
-
-  if('serviceWorker' in navigator){
-    window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js').catch(()=>{}));
+    URL.revokeObjectURL(url);
+    const MAX=360;
+    const scale=Math.min(1,MAX/Math.max(img.naturalWidth||img.width,img.naturalHeight||img.height));
+    const w=Math.max(1,Math.round((img.naturalWidth||img.width)*scale));
+    const h=Math.max(1,Math.round((img.naturalHeight||img.height)*scale));
+    const canvas=document.createElement('canvas');
+    canvas.width=w;canvas.height=h;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(img,0,0,w,h);
+    let data=canvas.toDataURL('image/jpeg',0.68);
+    if(data.length > 700000) data=canvas.toDataURL('image/jpeg',0.48);
+    if(data.length > 850000) throw new Error('compressed-too-large');
+    return data;
+  }catch(e){
+    return await directFallback();
   }
-})();
+}
+
+function cleanCloudKid(k){
+  return {
+    id:k.id,name:k.name,initial:k.initial,
+    limit:Number(k.limit||60),
+    elapsed:Number(k.elapsed||0),
+    running:Boolean(k.running),
+    startedAt:k.startedAt ? Number(k.startedAt) : null,
+    day:state.day,
+    photoDataUrl:k.photoDataUrl||null,
+    updatedAt:serverTimestamp()
+  };
+}
+
+async function pushKid(k){
+  if(!currentUser || !db) return;
+  await setDoc(userChildRef(k.id), cleanCloudKid(k), {merge:true});
+}
+
+async function resetForNewDayIfNeeded(){
+  if(!currentUser || !cloudReady || state.day===dateKey()) return;
+  state.day=dateKey();
+  const batch=writeBatch(db);
+  for(const k of state.kids){
+    k.elapsed=0;k.running=false;k.startedAt=null;
+    batch.set(userChildRef(k.id), cleanCloudKid(k), {merge:true});
+  }
+  batch.set(userMetaRef(), {day:state.day,updatedAt:serverTimestamp()}, {merge:true});
+  await batch.commit();
+}
+
+async function migrateLocalIfCloudEmpty(){
+  if(migrating) return;
+  migrating=true;
+  try{
+    const checks=await Promise.all(DEFAULTS.map(k=>getDoc(userChildRef(k.id))));
+    const cloudHasAny=checks.some(s=>s.exists());
+    if(cloudHasAny) return;
+
+    const local=loadLocal();
+    state=local;
+    for(const k of state.kids){
+      const blob=await getLocalPhotoBlob(k.id);
+      if(blob){
+        try{
+          const file=new File([blob], `${k.id}.jpg`, {type:blob.type||'image/jpeg'});
+          k.photoDataUrl=await compressImage(file);
+        }catch(e){}
+      }
+    }
+    const batch=writeBatch(db);
+    for(const k of state.kids) batch.set(userChildRef(k.id), cleanCloudKid(k));
+    batch.set(userMetaRef(), {day:state.day,updatedAt:serverTimestamp()});
+    await batch.commit();
+  } finally {
+    migrating=false;
+  }
+}
+
+function stopListeners(){
+  unsubscribers.forEach(fn=>{try{fn();}catch(e){}});
+  unsubscribers=[];
+}
+
+async function startSync(){
+  stopListeners();
+  setCloudStatus('Синхронизация…');
+
+  await migrateLocalIfCloudEmpty();
+
+  let seen=0;
+  for(const def of DEFAULTS){
+    const unsub=onSnapshot(userChildRef(def.id), snap=>{
+      if(!snap.exists()) return;
+      const d=snap.data();
+      const idx=state.kids.findIndex(k=>k.id===def.id);
+      const current=idx>=0?state.kids[idx]:{...def};
+      const merged={
+        ...current,...def,
+        limit:Number(d.limit||def.limit),
+        elapsed:Number(d.elapsed||0),
+        running:Boolean(d.running),
+        startedAt:d.startedAt ? Number(d.startedAt) : null,
+        photoDataUrl:d.photoDataUrl||null,
+        photo:d.photoDataUrl||null
+      };
+      if(d.day && d.day!==dateKey()){
+        merged.elapsed=0;merged.running=false;merged.startedAt=null;
+      }
+      if(idx>=0) state.kids[idx]=merged; else state.kids.push(merged);
+      state.day=d.day||dateKey();
+      saveLocal();
+      render();
+      seen++;
+      if(seen>=DEFAULTS.length){
+        cloudReady=true;
+        setCloudStatus('Синхронизировано',true);
+        resetForNewDayIfNeeded().catch(()=>{});
+      }
+    },err=>{
+      console.error(err);
+      setCloudStatus('Нет связи с облаком',false,true);
+    });
+    unsubscribers.push(unsub);
+  }
+}
+
+function render(){
+  document.getElementById('todayLabel').textContent=formatToday();
+  grid.innerHTML='';
+  state.kids.forEach(k=>{
+    const t=totalSeconds(k);
+    const limitSec=Math.max(60,Number(k.limit||60)*60);
+    const over=t>limitSec;
+    const remaining=Math.max(0,limitSec-t);
+    const exceeded=Math.max(0,t-limitSec);
+    const warning=!over && remaining<limitSec*0.5;
+    const pct=Math.min(100,t/limitSec*100);
+
+    const card=document.createElement('article');
+    card.className='card'+(over?' over':warning?' warning':'');
+    card.dataset.id=k.id;
+    card.innerHTML=`
+      <div class="head">
+        ${k.photoDataUrl ? `<img class="avatar" src="${k.photoDataUrl}" alt="Фото ${k.name}">` : `<div class="initial">${k.initial}</div>`}
+        <div>
+          <div class="name">${k.name}</div>
+          <div class="status">${over?'Лимит превышен':warning?'Осталось меньше половины':k.running?'Смотрит сейчас':'Таймер остановлен'}</div>
+        </div>
+      </div>
+      <div class="time">${fmt(t)}</div>
+      <div class="limitline">Лимит сегодня: ${k.limit} мин</div>
+      <div class="remaining">${over?`Превышение: ${fmt(exceeded)}`:`Осталось: ${fmt(remaining)}`}</div>
+      <div class="bar"><div class="fill" style="width:${pct}%"></div></div>
+      <div class="actions">
+        <button class="${k.running?'stop':'primary'} toggle">${k.running?'Стоп':'Начать'}</button>
+        <button class="clear">Обнулить</button>
+      </div>
+      <div class="settings">
+        <label class="field">Лимит, минут
+          <input class="limit" type="number" inputmode="numeric" min="1" max="600" step="5" value="${k.limit}">
+        </label>
+        <div class="field">Фотография
+          <label class="filebtn">Выбрать фото<input class="photo" type="file" accept="image/*"></label>
+        </div>
+      </div>`;
+
+    card.querySelector('.toggle').addEventListener('click',async()=>{
+      try{
+        setCloudStatus('Сохранение…');
+        if(k.running){
+          k.elapsed=totalSeconds(k);
+          k.running=false;k.startedAt=null;
+        }else{
+          k.running=true;k.startedAt=Date.now();
+        }
+        saveLocal();render();
+        await pushKid(k);
+        setCloudStatus('Синхронизировано',true);
+      }catch(e){
+        console.error(e);setCloudStatus('Не удалось сохранить',false,true);
+      }
+    });
+
+    card.querySelector('.clear').addEventListener('click',async()=>{
+      k.elapsed=0;k.running=false;k.startedAt=null;
+      saveLocal();render();
+      try{await pushKid(k);setCloudStatus('Синхронизировано',true);}
+      catch(e){setCloudStatus('Не удалось сохранить',false,true);}
+    });
+
+    card.querySelector('.limit').addEventListener('change',async e=>{
+      k.limit=Math.max(1,Math.min(600,Math.round(Number(e.target.value)||60)));
+      saveLocal();render();
+      try{await pushKid(k);setCloudStatus('Синхронизировано',true);}
+      catch(err){setCloudStatus('Не удалось сохранить',false,true);}
+    });
+
+    card.querySelector('.photo').addEventListener('change',async e=>{
+      const file=e.target.files&&e.target.files[0];
+      if(!file||!file.type.startsWith('image/')) return;
+      const old=k.photoDataUrl;
+      try{
+        setCloudStatus('Загрузка фото…');
+        await saveLocalPhotoBlob(k.id,file);
+        k.photoDataUrl=await compressImage(file);
+        render();
+        await pushKid(k);
+        setCloudStatus('Синхронизировано',true);
+      }catch(err){
+        console.error(err);
+        k.photoDataUrl=old;
+        render();
+        alert('Не удалось загрузить фотографию. Попробуйте выбрать снимок меньшего размера.');
+        setCloudStatus('Ошибка загрузки фото',false,true);
+      }
+    });
+
+    grid.appendChild(card);
+  });
+}
+
+document.getElementById('resetDay').addEventListener('click',async()=>{
+  state.day=dateKey();
+  for(const k of state.kids){k.elapsed=0;k.running=false;k.startedAt=null;}
+  saveLocal();render();
+  try{
+    const batch=writeBatch(db);
+    for(const k of state.kids) batch.set(userChildRef(k.id),cleanCloudKid(k),{merge:true});
+    batch.set(userMetaRef(),{day:state.day,updatedAt:serverTimestamp()},{merge:true});
+    await batch.commit();
+    setCloudStatus('Синхронизировано',true);
+  }catch(e){setCloudStatus('Не удалось сохранить',false,true);}
+});
+
+document.getElementById('logout').addEventListener('click',()=>signOut(auth));
+
+document.getElementById('login').addEventListener('click',async()=>{
+  authMsg.textContent='';
+  const email=document.getElementById('email').value.trim();
+  const password=document.getElementById('password').value;
+  if(!email||password.length<6){authMsg.textContent='Введите email и пароль не короче 6 символов.';authMsg.className='msg error';return;}
+  try{
+    await signInWithEmailAndPassword(auth,email,password);
+  }catch(e){
+    authMsg.textContent='Не удалось войти. Проверьте email и пароль.';
+    authMsg.className='msg error';
+  }
+});
+
+document.getElementById('register').addEventListener('click',async()=>{
+  authMsg.textContent='';
+  const email=document.getElementById('email').value.trim();
+  const password=document.getElementById('password').value;
+  if(!email||password.length<6){authMsg.textContent='Введите email и пароль не короче 6 символов.';authMsg.className='msg error';return;}
+  try{
+    await createUserWithEmailAndPassword(auth,email,password);
+  }catch(e){
+    authMsg.textContent=e.code==='auth/email-already-in-use'
+      ? 'Такой аккаунт уже существует — нажмите «Войти».'
+      : 'Не удалось создать аккаунт. Проверьте настройки Firebase Authentication.';
+    authMsg.className='msg error';
+  }
+});
+
+if(!configReady()){
+  setup.classList.remove('hidden');
+}else{
+  const fbApp=initializeApp(firebaseConfig);
+  auth=getAuth(fbApp);
+  db=getFirestore(fbApp);
+
+  onAuthStateChanged(auth,async user=>{
+    stopListeners();
+    currentUser=user;
+    cloudReady=false;
+    if(!user){
+      appBox.classList.add('hidden');
+      authBox.classList.remove('hidden');
+      setCloudStatus('Не подключено');
+      return;
+    }
+    authBox.classList.add('hidden');
+    appBox.classList.remove('hidden');
+    state=loadLocal();
+    render();
+    try{
+      await startSync();
+    }catch(e){
+      console.error(e);
+      setCloudStatus('Ошибка подключения к облаку',false,true);
+    }
+  });
+}
+
+setInterval(()=>{
+  if(!currentUser) return;
+  resetForNewDayIfNeeded().catch(()=>{});
+  state.kids.forEach(k=>{
+    const card=grid.querySelector(`[data-id="${k.id}"]`);
+    if(!card) return;
+    const t=totalSeconds(k);
+    const limitSec=Math.max(60,Number(k.limit||60)*60);
+    const over=t>limitSec;
+    const remaining=Math.max(0,limitSec-t);
+    const exceeded=Math.max(0,t-limitSec);
+    const warning=!over&&remaining<limitSec*0.5;
+    const pct=Math.min(100,t/limitSec*100);
+    card.classList.toggle('over',over);
+    card.classList.toggle('warning',warning);
+    card.querySelector('.time').textContent=fmt(t);
+    card.querySelector('.status').textContent=over?'Лимит превышен':warning?'Осталось меньше половины':k.running?'Смотрит сейчас':'Таймер остановлен';
+    card.querySelector('.remaining').textContent=over?`Превышение: ${fmt(exceeded)}`:`Осталось: ${fmt(remaining)}`;
+    card.querySelector('.fill').style.width=pct+'%';
+  });
+},1000);
+
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js').catch(()=>{}));
+}
 </script>
 </body>
 </html>

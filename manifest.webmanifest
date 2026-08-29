@@ -1,7 +1,8 @@
 {
   "name": "Экранное время детей",
   "short_name": "Экранное время",
-  "start_url": "./",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#f6f7f9",
   "theme_color": "#f6f7f9",
