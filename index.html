@@ -69,7 +69,7 @@
   </main>
 <script>
 (() => {
-  const STORAGE_KEY = 'kids-screen-time-v3';
+  const STORAGE_KEY = 'kids-screen-time-v4';
   const PHOTO_DB = 'kids-screen-time-photos';
   const PHOTO_STORE = 'photos';
 
@@ -86,24 +86,36 @@
   }
 
   async function savePhotoBlob(id, blob){
+    const buffer = await blob.arrayBuffer();
+    const record = {
+      bytes: buffer,
+      type: blob.type || 'image/jpeg'
+    };
     const db=await openPhotoDB();
     await new Promise((resolve,reject)=>{
       const tx=db.transaction(PHOTO_STORE,'readwrite');
-      tx.objectStore(PHOTO_STORE).put(blob,id);
+      tx.objectStore(PHOTO_STORE).put(record,id);
       tx.oncomplete=resolve;
       tx.onerror=()=>reject(tx.error);
+      tx.onabort=()=>reject(tx.error);
     });
     db.close();
   }
 
   async function getPhotoBlob(id){
     const db=await openPhotoDB();
-    const blob=await new Promise((resolve,reject)=>{
+    const record=await new Promise((resolve,reject)=>{
       const tx=db.transaction(PHOTO_STORE,'readonly');
       const req=tx.objectStore(PHOTO_STORE).get(id);
       req.onsuccess=()=>resolve(req.result||null);
       req.onerror=()=>reject(req.error);
     });
+    db.close();
+    if(!record) return null;
+    if(record instanceof Blob) return record; // совместимость с v3
+    if(record.bytes) return new Blob([record.bytes], {type: record.type || 'image/jpeg'});
+    return null;
+  });
     db.close();
     return blob;
   }
@@ -285,6 +297,9 @@
     });
     save();
   },1000);
+
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') save(); });
+  window.addEventListener('pagehide', save);
 
   if('serviceWorker' in navigator){
     window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js').catch(()=>{}));
